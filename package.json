@@ -10,7 +10,8 @@
     "test:e2e": "node tests/native/e2e.mjs",
     "native:sync": "node scripts/sync-native.mjs",
     "latex:setup": "node scripts/setup-latex.mjs",
-    "test:e2e:latex": "node tests/native/latex-e2e.mjs"
+    "test:e2e:latex": "node tests/native/latex-e2e.mjs",
+    "test:e2e:shell": "node tests/native/app-shell-e2e.mjs"
   },
   "dependencies": {
     "@aiden0z/pptx-renderer": "1.3.0",

@@ -322,6 +322,6 @@ public final class MainActivity extends Activity {
         exportFile = null;
     }
     private void toast(String message) { Toast.makeText(this, message, Toast.LENGTH_LONG).show(); }
-    @Override public void onBackPressed() { web.evaluateJavascript("(function(){var dialog=document.querySelector('dialog[open]');if(dialog){dialog.close('cancel');return 'stay';}if(document.body.classList.contains('focus-mode')){document.getElementById('focus-exit').click();return 'stay';}if(!document.getElementById('reader').hidden){document.getElementById('close').click();return 'stay';}return 'exit';})()", result -> { if ("\"exit\"".equals(result)) finish(); }); }
+    @Override public void onBackPressed() { web.evaluateJavascript("(function(){var dialogs=document.querySelectorAll('dialog[open]');var dialog=dialogs[dialogs.length-1];if(dialog){dialog.close('cancel');return 'stay';}if(document.body.classList.contains('focus-mode')){document.getElementById('focus-exit').click();return 'stay';}if(!document.getElementById('reader').hidden){document.getElementById('close').click();return 'stay';}return 'exit';})()", result -> { if ("\"exit\"".equals(result)) finish(); }); }
     @Override protected void onDestroy() { if (chooser != null) chooser.onReceiveValue(null); if (!saving) closeExport(); closePdf(); web.destroy(); super.onDestroy(); }
 }

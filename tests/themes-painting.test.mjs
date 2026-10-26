@@ -285,12 +285,13 @@ test('Painting UI accepts pointer drawing, color controls, pinch and cancellatio
 test('Android Back dismisses dialogs and exits fullscreen before attempting to close the edited file',async()=>{
   const java=await readFile(new URL('../android/app/src/main/java/dev/klio/omni/MainActivity.java',import.meta.url),'utf8');
   const quoted=java.match(/onBackPressed\(\).*?evaluateJavascript\(("(?:[^"\\]|\\.)*")/)[1],script=JSON.parse(quoted);
-  const w=new JSDOM('<body class="focus-mode"><dialog open></dialog><div id="reader"></div><button id="focus-exit"></button><button id="close"></button>',{runScripts:'outside-only'}).window;
+  const w=new JSDOM('<body class="focus-mode"><dialog id="settings" open></dialog><dialog id="appearance" open></dialog><div id="reader"></div><button id="focus-exit"></button><button id="close"></button>',{runScripts:'outside-only'}).window;
   let closed=0;
-  w.document.querySelector('dialog').close=function(){this.removeAttribute('open');};
+  for(const dialog of w.document.querySelectorAll('dialog'))dialog.close=function(){this.removeAttribute('open');};
   w.document.querySelector('#focus-exit').onclick=()=>w.document.body.classList.remove('focus-mode');
   w.document.querySelector('#close').onclick=()=>closed++;
   try{
+    assert.equal(w.eval(script),'stay');assert.equal(w.document.querySelector('#appearance').open,false);assert.equal(w.document.querySelector('#settings').open,true);assert.equal(closed,0);
     assert.equal(w.eval(script),'stay');assert.equal(w.document.body.classList.contains('focus-mode'),true);assert.equal(closed,0);
     assert.equal(w.eval(script),'stay');assert.equal(w.document.body.classList.contains('focus-mode'),false);assert.equal(closed,0);
     assert.equal(w.eval(script),'stay');assert.equal(closed,1);

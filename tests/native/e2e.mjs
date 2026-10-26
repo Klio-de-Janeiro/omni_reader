@@ -30,7 +30,9 @@ try {
   const page = await context.newPage();
   const errors = []; page.on('pageerror', error => errors.push(error.stack || error.message));
   await page.goto(base + '/index.html');
+  await page.locator('#app-settings').click();
   await page.locator('#remember').uncheck();
+  await page.locator('#settings-close').click();
   async function waitFor(predicate) {
     const until = Date.now() + 35000;
     while (Date.now() < until) { if (await page.evaluate(predicate)) return; await new Promise(resolve => setTimeout(resolve, 50)); }

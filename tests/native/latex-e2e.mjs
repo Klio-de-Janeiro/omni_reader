@@ -53,7 +53,8 @@ try {
   });
   const page=await context.newPage(), errors=[];
   page.on('pageerror',error=>errors.push(error.message));
-  await page.goto(base+'/index.html'); await page.locator('#remember').uncheck();
+  await page.goto(base+'/index.html');
+  await page.locator('#app-settings').click(); await page.locator('#remember').uncheck(); await page.locator('#settings-close').click();
   await page.locator('#file-input').setInputFiles('tests/fixtures/sample.tex');
   const editor=page.locator('.latex-editor'),input=page.getByLabel('Исходный текст LaTeX',{exact:true}),compile=page.getByRole('button',{name:'Компилировать',exact:true});
   await editor.waitFor(); await input.waitFor();

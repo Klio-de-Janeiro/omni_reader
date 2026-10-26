@@ -11,6 +11,16 @@ import { listFiles, saveFile, removeFile } from './storage.js';
 import { openViewer } from './viewers.js';
 import { attachDocumentImages, refreshDocumentImages } from './document-images.js';
 const $ = id => document.getElementById(id);
+const isAndroid = navigator.userAgent.includes('OmniAndroid');
+document.body.classList.toggle('is-android', isAndroid);
+if (isAndroid) {
+  $('sidebar').inert = true;
+  $('settings-library').hidden = false;
+  $('settings-library').append($('file-library'));
+  $('dropzone').setAttribute('aria-label', 'Открыть файл');
+  $('dropzone').querySelector('.choose-label').textContent = 'Открыть файл';
+  $('dropzone').querySelector('p').textContent = 'Выберите документ, изображение или аудио на устройстве.';
+}
 const files = new Map();
 const sourceFormats = ['ipynb','json','yaml','yml','js','env','txt'];
 const themes = initThemes(document);
@@ -48,7 +58,20 @@ async function toggleEditing(){
   if(!editing){await $('edit-file').onclick();return;}
   try{await editor?.toggleView?.();syncFocusControls();}catch(error){notify(error.message,true);showHighlightStatus(error.message,true);}
 }
-function setFiles(hidden){filesHidden=hidden;document.body.classList.toggle('files-hidden',hidden);$('files-toggle').setAttribute('aria-pressed',String(hidden));}
+function setFiles(hidden,persist=false){
+  filesHidden=hidden;document.body.classList.toggle('files-hidden',hidden);
+  $('sidebar').inert=isAndroid || hidden;
+  $('files-toggle').setAttribute('aria-pressed',String(hidden));
+  $('sidebar-toggle').setAttribute('aria-expanded',String(!hidden));
+  const label=hidden?'Показать боковую панель':'Скрыть боковую панель';
+  $('sidebar-toggle').setAttribute('aria-label',label);$('sidebar-toggle').title=label;
+  if(persist)try{localStorage.setItem('omni.sidebar.hidden',String(hidden));}catch{}
+  window.dispatchEvent(new CustomEvent('omni-layout-change'));
+}
+try{setFiles(localStorage.getItem('omni.sidebar.hidden')==='true');}catch{setFiles(false);}
+function closeAppSettings(){if($('settings-dialog').open)$('settings-dialog').close();}
+for(const id of ['app-settings','reader-settings','focus-settings'])$(id).onclick=()=>{if(!$('settings-dialog').open)$('settings-dialog').showModal();};
+$('settings-close').onclick=closeAppSettings;
 function shellShortcut(command){
   if(command==='toggle-edit')void toggleEditing();
   else if(command==='highlight')void highlightSelection();
@@ -186,6 +209,7 @@ async function selectFile(id, leaveChecked = false, initialMode='scroll', positi
     return;
   }
   if (!leaveChecked && !await canLeaveEditor()) return;
+  closeAppSettings();
   if(active!==id)resetHighlights();
   resetViewer(); const current = controller;
   active = id; page = 1; pages = 1; zoom = 1; viewMode=normalizeMode(initialMode);changingViewMode=false;clearMessage();
@@ -238,6 +262,7 @@ function syncFocusControls() {
   const ext=files.get(active)?.ext,image=['png','jpg','jpeg'].includes(ext),editable=!!ext && !['doc','ogg'].includes(ext);
   const canMark=reading() && ['pdf','docx','pptx','xlsx','csv','md','tex',...sourceFormats].includes(ext);
   $('focus-actions').hidden=!focusMode;
+  $('focus-settings').hidden=!focusMode || !active;
   const markdownImages = ['md','tex','ipynb'].includes(ext);
   $('document-images').hidden=!markdownImages; $('focus-images').hidden=!focusMode || !markdownImages;
   $('focus-edit').hidden=!focusMode || !editable;
@@ -284,7 +309,7 @@ async function discard(id) {
   try { if (files.get(id)?.saved) await removeFile(id); if (active === id) { resetHighlights();setFocus(false); resetViewer(); active = null; setNativeDocument(null); $('reader').hidden = true; $('welcome').hidden = false; } files.delete(id); renderList(); }
   catch { notify('Не удалось удалить сохранённую копию. Попробуйте ещё раз.', true); }
 }
-for (const button of document.querySelectorAll('.open-button')) button.onclick = () => $('file-input').click();
+for (const button of document.querySelectorAll('.open-button')) button.onclick = () => {closeAppSettings();$('file-input').click();};
 $('file-input').onchange = event => void importFiles(event.target.files);
 for (const id of ['document-images','focus-images']) $(id).onclick = () => $('document-images-input').click();
 $('document-images-input').onchange = async event => {
@@ -311,7 +336,8 @@ $('prev').onclick = () => void goToPage(page - 1); $('next').onclick = () => voi
 $('page').onchange = event => void goToPage(Number(event.target.value));
 $('view-mode').onchange=event=>void setViewMode(event.target.value);
 $('focus-exit').onclick=()=>setFocus(false);
-$('focus-toggle').onclick=()=>setFocus(!focusMode);$('files-toggle').onclick=()=>setFiles(!filesHidden);
+$('focus-toggle').onclick=()=>setFocus(!focusMode);
+for(const id of ['files-toggle','sidebar-toggle'])$(id).onclick=()=>{const hiding=!filesHidden;if(hiding && $('sidebar').contains(document.activeElement))$('sidebar-toggle').focus();setFiles(hiding,true);};
 $('zoom-out').onclick = () => void setZoom(zoom - 0.25); $('zoom-in').onclick = () => void setZoom(zoom + 0.25); $('fit').onclick = () => void setZoom(1);
 $('rotate').onclick = () => viewer?.rotate?.();
 $('help').onclick = () => $('help-dialog').showModal(); $('help-close').onclick = () => $('help-dialog').close();
