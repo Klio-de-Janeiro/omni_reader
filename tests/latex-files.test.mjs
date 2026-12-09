@@ -35,6 +35,19 @@ test('Companions follow relative includes and graphics without copying unrelated
   assert.deepEqual(files.map(file => file.path), ['sections/chapter.tex', 'other.tex', 'images/figure.png', 'references.bib']);
   assert.equal(files[1].bytes.toString(), 'text');
 });
+test('Companions normalize dot paths and use graphicspath from the main source in chapters', async t => {
+  const root = await project(t), main = path.join(root, 'main.tex');
+  await mkdir(path.join(root, 'chapters')); await mkdir(path.join(root, 'images'));
+  await mkdir(path.join(root, 'unused'));
+  await writeFile(main, '');
+  await writeFile(path.join(root, 'chapters/one.tex'), '\\includegraphics{figure}');
+  await writeFile(path.join(root, 'images/figure.png'), 'expected image');
+  await writeFile(path.join(root, 'unused/figure.png'), 'image from a commented-out path');
+  const source = '% \\graphicspath{{./unused/}}\n\\graphicspath{{./images/}}\n\\input{./chapters/./one}\n\\input{chapters/one}';
+  const files = await collectLatexFiles(main, source);
+  assert.deepEqual(files.map(file => file.path), ['chapters/one.tex', 'images/figure.png']);
+  assert.equal(files[1].bytes.toString(), 'expected image');
+});
 test('Save As creates a complete source, replaces only a selected file and cleans staging files', async t => {
   const root = await project(t), file = path.join(root,'chosen.tex');
   await saveLatexDestination(file,Buffer.from('first'));

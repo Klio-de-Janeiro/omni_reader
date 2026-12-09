@@ -87,7 +87,7 @@ test('Desktop routes each import and OS file to its own trusted window', async (
   first.destroyed = true; first.emit('closed');
   assert.throws(() => handlers.get('omni-open-file')(event(first), file('closed.pdf')), /Invalid sender/);
   assert.equal(created[2].webContents.sent.length, 1);
-  for (const name of ['notes.ipynb','settings.JSON','config.yaml','config.yml','main.js','.env','notes.txt']) {
+  for (const name of ['notes.ipynb','settings.JSON','events.JSONL','config.yaml','config.yml','main.js','.env','notes.txt']) {
     handlers.get('omni-open-file')(event(created[2]), file(name));
     const target = created.at(-1); handlers.get('omni-ready')(event(target));
     assert.equal(target.webContents.sent[0].data[0].name, name);

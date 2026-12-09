@@ -90,8 +90,13 @@ try {
   for (const ext of ['csv', 'xlsx', 'docx', 'pptx', 'pdf', 'wav', 'jpg', 'png']) {
     await page.getByRole('button', { name: `Открыть sample.${ext}`, exact: true }).first().click();
     await waitFor(() => document.querySelector('#viewer').getAttribute('aria-busy') === 'false');
-    if (await page.locator('body').evaluate(el => el.classList.contains('focus-mode'))) await page.locator('#focus-exit').click();
-    await page.locator('#edit-file').click();
+    if (ext === 'wav') {
+      await page.locator('#focus-edit').click();
+      assert.match(await page.locator('body').getAttribute('class'), /focus-mode/);
+    } else {
+      if (await page.locator('body').evaluate(el => el.classList.contains('focus-mode'))) await page.locator('#focus-exit').click();
+      await page.locator('#edit-file').click();
+    }
     await page.locator('.editor-panel').waitFor();
     if (ext === 'csv' || ext === 'xlsx') {
       await page.getByLabel('Ячейка', { exact: true }).fill(ext === 'csv' ? 'A2' : 'B2');
@@ -128,6 +133,15 @@ try {
       await page.getByLabel('Конец, секунды', { exact: true }).fill('1');
       await page.getByLabel('Громкость, dB', { exact: true }).fill('-6');
       await page.getByRole('button', { name: 'Применить звук' }).click();
+      await page.getByRole('button', { name: 'Отменить', exact: true }).click();
+      assert.equal(await page.getByLabel('Начало, секунды', { exact: true }).inputValue(), '0');
+      await page.getByRole('button', { name: 'Повторить', exact: true }).click();
+      assert.equal(await page.getByLabel('Начало, секунды', { exact: true }).inputValue(), '0.25');
+      await page.getByRole('button', { name: 'Предпросмотр', exact: true }).click();
+      const audio = page.locator('.editor-preview-area audio');
+      await page.waitForFunction(() => document.querySelector('.editor-preview-area audio')?.readyState >= 1);
+      assert.equal(await audio.evaluate(player => player.duration), 0.75);
+      assert.equal(await page.getByLabel('Конец, секунды', { exact: true }).isVisible(), true);
     } else {
       await page.getByRole('button', { name: 'Обрезать / повернуть', exact: true }).click();
       await page.getByText('Размеры, px', { exact: true }).click();
@@ -141,7 +155,7 @@ try {
       await page.getByRole('button', { name: 'Применить', exact: true }).click();
     }
     await page.screenshot({ path: `test-results/editor-${ext}.png`, fullPage: true });
-    await page.getByRole('button', { name: 'Сохранить копию', exact: true }).click();
+    await page.locator('.editor-panel').getByRole('button', { name: 'Сохранить копию', exact: true }).click();
     await page.locator('#reader-name').filter({ hasText: `sample-edited-1.${ext}` }).waitFor({ state: 'attached' });
     if (await page.locator('body').evaluate(el => el.classList.contains('focus-mode'))) await page.locator('#focus-exit').click();
     await page.waitForFunction(extension => window.__exports.some(item => item.name === `sample-edited-1.${extension}`), ext);

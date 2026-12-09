@@ -2,6 +2,115 @@ import { validateBlob, MAX_FILE_BYTES } from './validation.js';
 import { isNative, saveOriginal, printDocumentPdf } from './native.js';
 import { openViewer } from './viewers.js';
 
+const pdfMergeFormats = new Set(['pdf', 'png', 'jpg', 'jpeg']);
+const mergeExtension = file => file.name.split('.').pop().toLowerCase();
+
+export async function mergeIntoPdf(files, { onProgress = () => {} } = {}) {
+  if (files.length < 2) throw new Error('Выберите хотя бы два файла.');
+  if (files.reduce((sum, file) => sum + file.size, 0) >= MAX_FILE_BYTES) {
+    throw new Error('Общий размер исходных файлов должен быть меньше 500 МБ.');
+  }
+  const { PDFDocument } = await import('./vendor/pdf-lib.js');
+  const result = await PDFDocument.create();
+  for (const [index, file] of files.entries()) {
+    try {
+      const ext = mergeExtension(file);
+      if (!pdfMergeFormats.has(ext)) throw new Error('Поддерживаются PDF, JPG и PNG.');
+      await validateBlob(file);
+      onProgress(index + 1, files.length);
+      const pdf = ext === 'pdf' ? file : await convertImage(file, 'pdf');
+      const source = await PDFDocument.load(await pdf.arrayBuffer());
+      for (const page of await result.copyPages(source, source.getPageIndices())) result.addPage(page);
+    } catch (error) {
+      throw new Error(file.name + ': ' + error.message, { cause: error });
+    }
+  }
+  if (!result.getPageCount()) throw new Error('В исходных PDF нет страниц.');
+  return new Blob([await result.save({ addDefaultPage: false })], { type: 'application/pdf' });
+}
+
+function initPdfMerge(notify) {
+  const dialog = document.createElement('dialog');
+  dialog.id = 'pdf-merge-dialog';
+  dialog.setAttribute('aria-labelledby', 'pdf-merge-title');
+  const title = document.createElement('h2');
+  title.id = 'pdf-merge-title';
+  title.textContent = 'Объединить в PDF';
+  const hint = document.createElement('p');
+  hint.textContent = 'Добавьте PDF, JPG или PNG. Каждая картинка станет отдельной страницей. Стрелками измените порядок.';
+  const input = document.createElement('input');
+  input.type = 'file'; input.multiple = true; input.hidden = true;
+  input.accept = '.pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png';
+  const list = document.createElement('ol');
+  list.style.cssText = 'max-height:35vh;overflow:auto;overflow-wrap:anywhere';
+  const message = document.createElement('p');
+  message.setAttribute('role', 'status');
+  const actions = document.createElement('div');
+  actions.className = 'dialog-actions';
+  function button(label, action) {
+    const item = document.createElement('button');
+    item.type = 'button'; item.textContent = label; item.onclick = action;
+    return item;
+  }
+  let files = [], busy = false;
+  const add = button('Добавить файлы', () => input.click());
+  const close = button('Закрыть', () => dialog.close());
+  const save = button('Сохранить один PDF', async () => {
+    if (busy || files.length < 2) return;
+    busy = true; render();
+    try {
+      const output = await mergeIntoPdf(files, { onProgress: (i, n) => {
+        message.textContent = 'Обработка файлов: ' + i + ' из ' + n;
+      } });
+      if (await exportConverted(output, 'объединённый.pdf')) {
+        notify('PDF сохранён.');
+        dialog.close();
+      } else message.textContent = 'Сохранение отменено.';
+    } catch (error) { message.textContent = error.message; }
+    finally { busy = false; render(); }
+  });
+  function render() {
+    list.replaceChildren();
+    for (const [i, file] of files.entries()) {
+      const row = document.createElement('li');
+      row.append(document.createTextNode(file.name + ' '));
+      for (const [label, delta] of [['↑', -1], ['↓', 1]]) {
+        const control = button(label, () => {
+          [files[i], files[i + delta]] = [files[i + delta], files[i]];
+          render();
+          list.children[i + delta]?.querySelector('button:not([disabled])')?.focus();
+        });
+        control.setAttribute('aria-label', (delta < 0 ? 'Выше: ' : 'Ниже: ') + file.name);
+        control.disabled = busy || i + delta < 0 || i + delta >= files.length;
+        row.append(control);
+      }
+      const remove = button('Убрать', () => { files.splice(i, 1); render(); });
+      remove.setAttribute('aria-label', 'Убрать: ' + file.name); remove.disabled = busy;
+      row.append(remove); list.append(row);
+    }
+    add.disabled = close.disabled = busy;
+    save.disabled = busy || files.length < 2;
+  }
+  input.onchange = () => {
+    files.push(...Array.from(input.files));
+    input.value = ''; message.textContent = ''; render();
+  };
+  dialog.addEventListener('cancel', event => { if (busy) event.preventDefault(); });
+  dialog.addEventListener('close', () => { files = []; message.textContent = ''; render(); });
+  actions.append(add, close, save);
+  dialog.append(title, hint, input, list, message, actions);
+  const anchors = [...document.querySelectorAll('.open-button')];
+  if (!anchors.length) return;
+  document.body.append(dialog);
+  for (const anchor of anchors) {
+    const trigger = button('Объединить в PDF', () => {
+      if (!dialog.open) { render(); dialog.showModal(); }
+    });
+    trigger.className = 'pdf-merge-trigger';
+    anchor.after(trigger);
+  }
+}
+
 export const conversionTargets = ext => ({ jpg: ['pdf', 'png'], jpeg: ['pdf', 'png'], png: ['jpg', 'pdf'], docx: ['pdf'], ogg: ['wav'], pdf: ['xlsx','csv'] }[ext] || []);
 export async function convertImage(file, target) {
   if (!['jpg', 'png', 'pdf'].includes(target)) throw new Error('Неподдерживаемый формат конвертации.');
@@ -31,6 +140,7 @@ async function exportConverted(blob, name) {
   const url = URL.createObjectURL(file), a = document.createElement('a'); a.href = url; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 60000); return true;
 }
 export function initConversion({ getRecord, getEditor, notify }) {
+  initPdfMerge(notify);
   let busy = false;
   const menus = ['edit-file', 'focus-edit'].map(id => {
     const anchor = document.getElementById(id); if (!anchor) return null;

@@ -1,12 +1,12 @@
-export const TEXT_EXTENSIONS = ['json', 'yaml', 'yml', 'js', 'env', 'txt'];
+export const TEXT_EXTENSIONS = ['json', 'jsonl', 'yaml', 'yml', 'js', 'env', 'txt'];
 export const MAX_FILE_BYTES = 500_000_000;
-export const LIMITS = Object.fromEntries(['pdf','doc','docx','pptx','wav','ogg','jpg','jpeg','png','xlsx','csv','md','tex','ipynb',...TEXT_EXTENSIONS].map(ext => [ext, MAX_FILE_BYTES / 1048576]));
+export const LIMITS = Object.fromEntries(['pdf','doc','docx','pptx','wav','ogg','jpg','jpeg','png','xls','xlsx','csv','md','tex','ipynb',...TEXT_EXTENSIONS].map(ext => [ext, MAX_FILE_BYTES / 1048576]));
 const MIB = 1024 * 1024;
 
 /** Return a normalized supported extension or reject an unknown format. */
 export function getExtension(name) {
   const ext = name.split('.').pop().toLowerCase();
-  if (!Object.hasOwn(LIMITS, ext)) throw new Error('Поддерживаются PDF, DOC, DOCX, PPTX, WAV, OGG, JPG, PNG, XLSX, CSV, MD, TEX, IPYNB, JSON, YAML/YML, JS, ENV и TXT.');
+  if (!Object.hasOwn(LIMITS, ext)) throw new Error('Поддерживаются PDF, DOC, DOCX, PPTX, WAV, OGG, JPG, PNG, XLS, XLSX, CSV, MD, TEX, IPYNB, JSON, JSONL, YAML/YML, JS, ENV и TXT.');
   return ext;
 }
 
@@ -57,7 +57,7 @@ export function validateBytes(data, ext) {
     if (bytes.subarray(0, 4096).includes(0) && !utf16) throw new Error(`${ext.toUpperCase()} содержит двоичные данные.`);
     return;
   }
-  if (ext === 'doc') valid = [208,207,17,224,161,177,26,225].every((v,i) => bytes[i] === v);
+  if (ext === 'doc' || ext === 'xls') valid = [208,207,17,224,161,177,26,225].every((v,i) => bytes[i] === v);
   if (ext === 'pdf') valid = ascii(0, 1024).includes('%PDF-');
   if (ext === 'png') valid = [137, 80, 78, 71, 13, 10, 26, 10].every((v, i) => bytes[i] === v);
   if (ext === 'jpg' || ext === 'jpeg') valid = bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255;

@@ -166,7 +166,7 @@ export async function openViewer(file, root, context) {
   if(context.ext==='csv' && file.size>LARGE_TEXT_BYTES)return openLargeCsv(file,root,context);
   if([...TEXT_EXTENSIONS,'md','tex','ipynb'].includes(context.ext) && file.size>LARGE_TEXT_BYTES)return openLargeText(file,root,context);
   let zoom = 1, gestures;
-  const renderer = context.ext === 'ipynb' ? openNotebook : TEXT_EXTENSIONS.includes(context.ext) ? openText : ['md','tex'].includes(context.ext) ? openMarkup : ['xlsx','csv'].includes(context.ext) ? openTable : context.ext === 'pdf' ? openPdf : ['docx','pptx'].includes(context.ext) ? openOffice : ['wav','ogg'].includes(context.ext) ? openAudio : openImage;
+  const renderer = context.ext === 'ipynb' ? openNotebook : TEXT_EXTENSIONS.includes(context.ext) ? openText : ['md','tex'].includes(context.ext) ? openMarkup : ['xls','xlsx','csv'].includes(context.ext) ? openTable : context.ext === 'pdf' ? openPdf : ['docx','pptx'].includes(context.ext) ? openOffice : ['wav','ogg'].includes(context.ext) ? openAudio : openImage;
   const api = await renderer(file, root, {...context, onZoomGesture: data => gestures?.zoomBy(data.delta,data.anchor)});
   if (!api.setZoom) return api;
   const resize = api.setZoom;

@@ -6,7 +6,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const { LatexService, parseDiagnostics, LIMITS } = createRequire(import.meta.url)('../desktop/latex.cjs');
+const { LatexService, parseDiagnostics, LIMITS, selectEngines, compilerArgs } = createRequire(import.meta.url)('../desktop/latex.cjs');
 const testRoot = fileURLToPath(new URL('../test-results/latex-service/', import.meta.url));
 const source = mode => `% TEST_MODE=${mode || 'NORMAL'}\n\\documentclass{article}\n\\begin{document}\nПривет, LaTeX!\n\\end{document}\n`;
 
@@ -67,7 +67,8 @@ async function cleanJobs(service) { assert.deepEqual(await readdir(service.jobsD
 
 test('Tectonic service compiles UTF-8 snapshots and nested assets with fixed safe arguments', async t => {
   const { service, capture, starts } = await fixture(t);
-  assert.deepEqual(await service.status(), { available: true, engine: 'Tectonic', message: 'Tectonic готов к компиляции.' });
+  const status = await service.status(); assert.equal(status.available, true); assert.equal(status.engine, 'Tectonic');
+  assert.equal(status.engines.find(engine => engine.id === 'tectonic').available, true);
   const input = source('ASSETS');
   const result = await service.compile({ id: 'draft-1', name: 'Пример & текст.tex', source: input, files: [{ path: 'chapters/one.tex', bytes: 'Глава ✓' }, { path: 'images/example.bin', bytes: new Uint8Array([0, 255, 4]) }] });
   assert.equal(result.ok, true); assert.equal(result.engine, 'Tectonic'); assert.ok(result.pdf instanceof Uint8Array);
@@ -191,4 +192,30 @@ test('Diagnostic parser handles Windows paths, standard TeX errors and warnings 
     { line: 3, message: 'Reference is undefined', severity: 'warning' },
     { line: 8, message: 'Overfull \\hbox (1pt too wide) in paragraph at lines 8--9', severity: 'warning' }
   ]);
+});
+
+test('Automatic LaTeX engine selection honors directives and engine-specific packages', () => {
+  assert.deepEqual(selectEngines('auto', '% !TEX program = LuaLaTeX\n\\documentclass{article}'), ['lualatex']);
+  assert.deepEqual(selectEngines('auto', '% !TeX TS-program = pdflatex\n\\usepackage{fontspec}'), ['pdflatex']);
+  assert.deepEqual(selectEngines('auto', '\\usepackage[no-math]{fontspec}'), ['xelatex', 'tectonic', 'lualatex']);
+  assert.deepEqual(selectEngines('auto', '\\begin{document}\\directlua{tex.print(1)}'), ['lualatex']);
+  assert.equal(selectEngines('auto', '% \\usepackage{fontspec}\n\\documentclass{article}')[0], 'tectonic');
+  assert.deepEqual(selectEngines('pdflatex', '\\usepackage{fontspec}'), ['pdflatex']);
+});
+test('Native engine arguments do not enable shell escape and keep output in the job', () => {
+  const native = compilerArgs('lualatex', 'C:/MiKTeX/lualatex.exe', '/unused', '& test.tex');
+  assert.ok(native.includes('--disable-installer')); assert.ok(native.includes('-no-shell-escape'));
+  assert.ok(native.includes('--safer')); assert.ok(native.includes('--nosocket'));
+  assert.ok(native.includes('-output-directory=output')); assert.equal(native.at(-1), './& test.tex');
+  assert.ok(!native.includes('-shell-escape'));
+  assert.ok(!compilerArgs('xelatex', '/texlive/bin/xelatex', '/unused', 'name.tex').includes('--disable-installer'));
+});
+test('Explicit missing engine yields its own diagnostic instead of silently using another', async t => {
+  const { service, starts } = await fixture(t);
+  const lookup = service.findCompiler.bind(service);
+  service.findCompiler = engine => engine === 'tectonic' ? lookup(engine) : Promise.resolve(null);
+  const missing = await service.compile({ name: 'main.tex', source: source(), engine: 'xelatex' });
+  assert.equal(missing.ok, false); assert.equal(missing.engine, 'XeLaTeX');
+  assert.match(missing.log, /XeLaTeX/); assert.equal(starts.length, 0);
+  await assert.rejects(service.compile({ name: 'main.tex', source: source(), engine: 'cmd.exe' }), /LaTeX/);
 });

@@ -22,7 +22,7 @@ if (isAndroid) {
   $('dropzone').querySelector('p').textContent = 'Выберите документ, изображение или аудио на устройстве.';
 }
 const files = new Map();
-const sourceFormats = ['ipynb','json','yaml','yml','js','env','txt'];
+const sourceFormats = ['ipynb','json','jsonl','yaml','yml','js','env','txt'];
 const themes = initThemes(document);
 const shortcutSettings=initShortcutSettings(document);
 let active, controller, viewer, downloadUrl, page = 1, pages = 1, zoom = 1;
@@ -125,7 +125,7 @@ function notify(message, error = false) {
   node.textContent = message; $('messages').replaceChildren(node);
 }
 function clearMessage() { $('messages').replaceChildren(); }
-function label(ext) { return ({ doc: 'DOC', docx: 'DOC', pptx: 'PPT', jpg: 'JPG', jpeg: 'JPG', png: 'PNG', xlsx: 'XLS', csv: 'CSV', pdf: 'PDF', wav: 'WAV', ogg: 'OGG', md: 'MD', tex: 'TEX', ipynb:'IPY', json:'JSON', yaml:'YML', yml:'YML', js:'JS', env:'ENV', txt:'TXT' })[ext]; }
+function label(ext) { return ({ doc: 'DOC', docx: 'DOC', pptx: 'PPT', jpg: 'JPG', jpeg: 'JPG', png: 'PNG', xls: 'XLS', xlsx: 'XLS', csv: 'CSV', pdf: 'PDF', wav: 'WAV', ogg: 'OGG', md: 'MD', tex: 'TEX', ipynb:'IPY', json:'JSON', jsonl:'JSONL', yaml:'YML', yml:'YML', js:'JS', env:'ENV', txt:'TXT' })[ext]; }
 
 /** Rebuild the file list from the same state used by viewer actions. */
 function renderList() {
@@ -224,7 +224,7 @@ async function selectFile(id, leaveChecked = false, initialMode='scroll', positi
   $('view-mode-control').hidden=!['pdf','docx','pptx'].includes(record.ext);
   $('office-note').hidden = !office; $('pagination').hidden = true;
   $('zoom-controls').hidden = ['wav','ogg'].includes(record.ext);
-  $('text-tools').hidden = !['pdf', 'doc', 'docx', 'pptx', 'xlsx', 'csv', 'md', 'tex', ...sourceFormats].includes(record.ext);
+  $('text-tools').hidden = !['pdf', 'doc', 'docx', 'pptx', 'xls', 'xlsx', 'csv', 'md', 'tex', ...sourceFormats].includes(record.ext);
   $('search-box').hidden = !['pdf', 'doc', 'docx', 'pptx', 'md', 'tex', ...sourceFormats].includes(record.ext);
   $('text-search').value = ''; $('rotate').hidden = !['jpg', 'jpeg', 'png'].includes(record.ext);
   downloadUrl = URL.createObjectURL(record.blob); $('download').href = downloadUrl; $('download').download = record.name;
@@ -260,7 +260,7 @@ async function selectFile(id, leaveChecked = false, initialMode='scroll', positi
 function syncFocusControls() {
   conversion.sync();
   const ext=files.get(active)?.ext,image=['png','jpg','jpeg'].includes(ext),editable=!!ext && !['doc','ogg'].includes(ext);
-  const canMark=reading() && ['pdf','docx','pptx','xlsx','csv','md','tex',...sourceFormats].includes(ext);
+  const canMark=reading() && ['pdf','docx','pptx','xls','xlsx','csv','md','tex',...sourceFormats].includes(ext);
   $('focus-actions').hidden=!focusMode;
   $('focus-settings').hidden=!focusMode || !active;
   const markdownImages = ['md','tex','ipynb'].includes(ext);

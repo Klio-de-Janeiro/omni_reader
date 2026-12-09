@@ -6,6 +6,7 @@ import { JSDOM } from 'jsdom';
 import { openViewer } from '../dist/viewers.js';
 import { openEditor } from '../dist/editors/ui.js';
 import { textCodec, formatJson } from '../dist/text-files.js';
+import { LARGE_TEXT_BYTES } from '../dist/large-files.js';
 import { parseNotebook } from '../dist/notebooks.js';
 import { validateFile, validateBytes, validateBlob } from '../dist/validation.js';
 import { isFullscreenShortcut, isThemeShortcut, zoomShortcut, shortcutCommand, getShortcutBindings, shortcutLabel } from '../dist/shortcuts.js';
@@ -84,6 +85,46 @@ test('Invalid JSON stays readable and editable, but cannot export until correcte
     assert.equal(f.root.querySelector('.source-edit-notice').hidden, true);
     assert.equal(JSON.parse(new TextDecoder().decode(editor.export())).fixed, 1); signal.abort();
   } finally { f.close(); }
+});
+
+test('JSONL keeps records on their original lines and reports the first malformed record', async () => {
+  const source = '{"label":"Привет","big":900719925474099312345,"html":"<img src=x onerror=alert(1)>"}\r\nnull\r\n[true,false]\r\n';
+  const record = { name: 'events.JSONL', ext: 'jsonl', blob: new File([source], 'events.JSONL') };
+  assert.equal(validateFile(record.blob), 'jsonl');
+  assert.equal(await validateBlob(record.blob), 'jsonl');
+  assert.throws(() => validateBytes(Uint8Array.of(0, 1, 2).buffer, 'jsonl'), /двоичные/);
+  const f = fixture(), signal = new AbortController();
+  try {
+    const view = await openViewer(record.blob, f.root, { ext: record.ext, signal: signal.signal });
+    assert.equal(f.root.querySelector('pre').textContent, source.replaceAll('\r\n', '\n'));
+    assert.ok(f.root.querySelector('code .hljs-attr'));
+    assert.equal(f.root.querySelector('img,.source-notice'), null);
+    assert.match(view.find('Привет').message, /найдено/);
+    const editor = await openEditor(record, f.root, { signal: signal.signal, onSave() {}, onClose() {}, onError: assert.fail });
+    assert.equal(new TextDecoder().decode(editor.export()), source);
+    const input = f.root.querySelector('textarea');
+    input.value = '{"valid":true}\n\nnull'; input.dispatchEvent(new f.w.Event('input'));
+    editor.toggleView();
+    assert.match(f.root.querySelector('article .source-notice').textContent, /JSONL в строке 2/);
+    assert.equal(f.root.querySelector('article pre').textContent, input.value);
+    assert.throws(() => editor.export(), /JSONL в строке 2/);
+  } finally { signal.abort(); f.close(); }
+});
+
+test('Large JSONL uses the paged viewer without reading a whole input buffer', async () => {
+  const line = '{"name":"Привет"}\n';
+  const file = new File([line.repeat(Math.ceil((LARGE_TEXT_BYTES + 1) / Buffer.byteLength(line)))], 'events.jsonl');
+  assert.ok(file.size > LARGE_TEXT_BYTES);
+  file.arrayBuffer = () => assert.fail('Large JSONL must be read in slices');
+  const f = fixture(), signal = new AbortController();
+  try {
+    const view = await openViewer(file, f.root, { ext: 'jsonl', signal: signal.signal });
+    const input = f.root.querySelector('textarea');
+    assert.equal(input.readOnly, true);
+    assert.ok(input.value.startsWith(line));
+    await view.navigate(1);
+    assert.equal(view.position.page, 2);
+  } finally { signal.abort(); f.close(); }
 });
 
 test('Text round-trips UTF-8/UTF-16 BOMs and CRLF while editing Unicode', () => {

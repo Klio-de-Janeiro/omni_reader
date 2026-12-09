@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { columnName, parseAddress, parseCsv, detectDelimiter, rangeText } from '../dist/table-core.js';
 import { readWorkbook } from '../dist/vendor/xlsx.js';
+import { readXlsWorkbook } from '../dist/xls-reader.js';
+import { CFB } from '../dist/vendor/sheetjs.mjs';
 test('Excel addresses round trip through full column range', () => {
   for (const col of [0, 25, 26, 701, 702, 16383]) assert.deepEqual(parseAddress(columnName(col) + '125'), { row: 124, col });
   assert.throws(() => parseAddress('XFE1'));
@@ -33,4 +35,21 @@ test('real XLSX: sheets, values, date, percentage, formula and distant row', asy
   assert.equal(sheets[0].cell(249,1).text, '2500');
   assert.equal(sheets[1].cell(1,1).text, 'hello second sheet');
   assert.equal(sheets[0].cell(2,0).text, '<script>alert(1)</script>');
+});
+test('real BIFF8 XLS: Cyrillic, numbers, percentage, merged range and multiple sheets', async () => {
+  const data = await readFile(new URL('./fixtures/sample.xls', import.meta.url));
+  const sheets = readXlsWorkbook(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength));
+  assert.deepEqual(sheets.map(sheet => sheet.name), ['Отчёт','Сводка']);
+  assert.equal(sheets[0].cell(1,0).text, 'Итого');
+  assert.equal(sheets[0].cell(1,1).text, '42');
+  assert.equal(sheets[0].cell(2,1).text, '25.00%');
+  assert.equal(sheets[0].cell(3,0).text, '<script>alert(1)</script>');
+  assert.deepEqual(sheets[0].merges, ['A5:B5']);
+  assert.equal(sheets[1].cell(0,0).text, 'Второй лист');
+});
+test('XLS parser rejects a non-workbook compound document', async () => {
+  const container = CFB.utils.cfb_new();
+  CFB.utils.cfb_add(container, 'WordDocument', Buffer.alloc(100, 7));
+  const bytes = CFB.write(container, {type:'buffer'});
+  assert.throws(() => readXlsWorkbook(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)));
 });

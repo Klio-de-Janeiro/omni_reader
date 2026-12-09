@@ -7,7 +7,49 @@ const { StringDecoder } = require('node:string_decoder');
 
 const ENGINE = 'Tectonic';
 const LIMITS = Object.freeze({ source: 8 * 1024 * 1024, assets: 64 * 1024 * 1024, files: 256, log: 5 * 1024 * 1024, pdf: 50 * 1024 * 1024, timeout: 300000 });
-const executableName = name => /^tectonic(?:\.exe)?$/i.test(name);
+const ENGINES = Object.freeze({ tectonic: ENGINE, xelatex: 'XeLaTeX', pdflatex: 'pdfLaTeX', lualatex: 'LuaLaTeX' });
+const engineNames = Object.keys(ENGINES);
+function selectEngines(request, source) {
+  if (request !== 'auto') return [request];
+  const magic = source.slice(0, 16384).match(/^[ \t]*%[ \t]*!TEX[ \t]+(?:TS-)?program[ \t]*=[ \t]*([a-z]+)(?:\.exe)?[ \t]*\r?$/im)?.[1]?.toLowerCase();
+  if (magic && Object.hasOwn(ENGINES, magic)) return [magic];
+  const clean = source.replace(/(?<!\\)%[^\r\n]*/g, '');
+  const preamble = clean.split(/\\begin\s*\{document\}/, 1)[0];
+  if (/\\(?:directlua|luadirect)\b|\\(?:usepackage|RequirePackage)(?:\s*\[[^\]]*\])?\s*\{[^}]*\b(?:luacode|luatextra)\b/i.test(clean)) return ['lualatex'];
+  if (/\\(?:setmainfont|setsansfont|setmonofont|setdefaultlanguage)\b|\\(?:usepackage|RequirePackage)(?:\s*\[[^\]]*\])?\s*\{[^}]*\b(?:fontspec|polyglossia|unicode-math|xeCJK)\b/i.test(preamble)) return ['xelatex', 'tectonic', 'lualatex'];
+  if (/\\(?:documentclass|usepackage)\s*\[[^\]]*\bpdftex\b|\\(?:pdfobj|pdfximage)\b/i.test(preamble)) return ['pdflatex'];
+  return ['tectonic', 'pdflatex', 'xelatex', 'lualatex'];
+}
+async function texDirectories(runtimeDir) {
+  const discovered = [], home = os.homedir();
+  if (process.platform === 'win32') {
+    for (const base of [process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'Programs'), process.env.ProgramFiles, process.env['ProgramFiles(x86)']].filter(Boolean)) {
+      try {
+        for (const folder of await fs.readdir(base)) {
+          if (!/^miktex(?:$|[ -])/i.test(folder)) continue;
+          for (const arch of ['x64', 'arm64', '']) discovered.push(path.join(base, folder, 'miktex', 'bin', arch));
+        }
+      } catch { /* Optional MiKTeX locations. */ }
+    }
+    const system = process.env.SystemDrive ? path.resolve(process.env.SystemDrive + path.sep) : null;
+    for (const root of [system && path.join(system, 'texlive'), path.join(home, 'texlive')].filter(Boolean)) {
+      try {
+        for (const year of (await fs.readdir(root)).filter(folder => /^\d{4}$/.test(folder)).sort().reverse()) {
+          for (const arch of ['windows', 'win32']) discovered.push(path.join(root, year, 'bin', arch));
+        }
+      } catch { /* Optional TeX Live locations. */ }
+    }
+  } else discovered.push('/Library/TeX/texbin');
+  return [runtimeDir, ...(process.env.PATH || '').split(path.delimiter).map(dir => dir.replace(/^"|"$/g, '')), ...discovered].filter(dir => dir && path.isAbsolute(dir));
+}
+function compilerArgs(engine, compiler, output, main) {
+  if (engine === 'tectonic') return ['--untrusted', '--keep-logs', '--outdir', output, main];
+  return [
+    ...(/miktex/i.test(compiler) ? ['--disable-installer'] : []),
+    '-no-shell-escape', ...(engine === 'lualatex' ? ['--safer', '--nosocket'] : []),
+    '-interaction=nonstopmode', '-halt-on-error', '-file-line-error', '-output-directory=output', './' + main
+  ];
+}
 const deviceName = name => /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(name);
 const inside = (root, target) => target.startsWith(root + path.sep);
 const abortError = () => Object.assign(new Error('Компиляция отменена.'), { name: 'AbortError' });
@@ -69,7 +111,9 @@ function validateInput(input) {
     if (total > LIMITS.assets) throw new Error('Дополнительные файлы LaTeX должны занимать не больше 64 МиБ.');
     occupied.add(key); snapshots.push({ path: relative, bytes });
   }
-  return { main, source: Buffer.from(input.source, 'utf8'), files: snapshots };
+  const engine = input.engine ?? 'auto';
+  if (typeof engine !== 'string' || (engine !== 'auto' && !Object.hasOwn(ENGINES, engine))) throw new Error('Неизвестный движок LaTeX.');
+  return { main, source: Buffer.from(input.source, 'utf8'), files: snapshots, engines: selectEngines(engine, input.source) };
 }
 
 function textFromBuffers(parts, limit = LIMITS.log) {
@@ -101,27 +145,30 @@ class LatexService {
     this.job = null; this.disposed = false;
   }
 
-  async findCompiler() {
-    const explicit = [this.compilerPath, process.env.OMNI_TECTONIC_PATH, process.env.OMNI_TECTONIC].filter(value => typeof value === 'string' && value.trim());
-    const names = process.platform === 'win32' ? ['tectonic.exe', 'tectonic'] : ['tectonic', 'tectonic.exe'];
-    const candidates = [...explicit, ...names.map(name => path.join(this.runtimeDir, name))];
-    for (const directory of (process.env.PATH || '').split(path.delimiter).filter(Boolean)) for (const name of names) candidates.push(path.join(directory.replace(/^"|"$/g, ''), name));
-    for (const candidate of candidates) {
-      if (!executableName(path.basename(candidate))) continue;
-      const absolute = path.resolve(candidate);
+  async findCompiler(engine = 'tectonic') {
+    if (!engineNames.includes(engine)) return null;
+    const explicit = (engine === 'tectonic' ? [this.compilerPath, process.env.OMNI_TECTONIC_PATH, process.env.OMNI_TECTONIC]
+      : [process.env['OMNI_' + engine.toUpperCase() + '_PATH']]).filter(value => typeof value === 'string' && value.trim() && path.isAbsolute(value));
+    const names = process.platform === 'win32' ? [engine + '.exe', ...(engine !== 'tectonic' ? ['miktex-' + engine + '.exe'] : [])] : [engine];
+    const candidates = [...explicit, ...(await texDirectories(this.runtimeDir)).flatMap(directory => names.map(name => path.join(directory, name)))];
+    for (const candidate of new Set(candidates)) {
+      if (!names.includes(path.basename(candidate).toLowerCase())) continue;
       try {
-        const stat = await fs.stat(absolute);
+        const stat = await fs.stat(candidate);
         if (!stat.isFile()) continue;
-        await fs.access(absolute, constants.X_OK);
-        return absolute;
+        await fs.access(candidate, constants.X_OK);
+        return candidate;
       } catch { /* Missing optional runtimes do not block source editing. */ }
     }
     return null;
   }
 
   async status() {
-    const available = !!await this.findCompiler();
-    return { available, engine: ENGINE, message: available ? 'Tectonic готов к компиляции.' : 'Tectonic не найден. Выполните npm run latex:setup в папке Omni, затем откройте TeX заново.' };
+    const engines = await Promise.all(engineNames.map(async id => ({ id, name: ENGINES[id], available: !!await this.findCompiler(id) })));
+    const selected = engines.find(item => item.available);
+    return { available: !!selected, engine: selected?.name || ENGINE, engines, message: selected
+      ? selected.name + ' готов к компиляции.'
+      : 'Движок LaTeX не найден. Установите Tectonic, MiKTeX или TeX Live и перезапустите Omni.' };
   }
 
   async terminate(child) {
@@ -142,7 +189,7 @@ class LatexService {
     });
   }
 
-  async execute(compiler, main, directory, output, signal, job) {
+  async execute(compiler, main, directory, output, signal, job, engine) {
     const parts = []; let bytes = 0, child, timer, failure, termination;
     const stop = reason => { if (failure) return; failure = reason; termination = this.terminate(child); };
     job.cancel = () => stop('abort');
@@ -155,9 +202,9 @@ class LatexService {
     let processError;
     const exit = await new Promise(resolve => {
       try {
-        child = this.spawn(compiler, ['--untrusted', '--keep-logs', '--outdir', output, main], {
+        child = this.spawn(compiler, compilerArgs(engine, compiler, output, main), {
           cwd: directory, shell: false, windowsHide: true, detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe'],
-          env: { ...process.env, TECTONIC_CACHE_DIR: path.join(this.cacheDir, 'resources'), TECTONIC_UNTRUSTED_MODE: '1', RUST_BACKTRACE: '0' }
+          env: { ...process.env, TECTONIC_CACHE_DIR: path.join(this.cacheDir, 'resources'), TECTONIC_UNTRUSTED_MODE: '1', RUST_BACKTRACE: '0', openin_any: 'p', openout_any: 'p' }
         });
         child.stdout?.on('data', add); child.stderr?.on('data', add);
         child.once('error', error => { processError = error; if (!child.pid) resolve({ code: null }); });
@@ -178,12 +225,17 @@ class LatexService {
     if (this.job) throw new Error('Компиляция LaTeX уже выполняется. Дождитесь её завершения.');
     const snapshot = validateInput(input), job = { directory: null, cancel: null, cancelled: false };
     this.job = job;
-    const failed = message => ({ ok: false, pdf: null, log: message, diagnostics: [{ line: null, message, severity: 'error' }], engine: ENGINE });
+    let engine = snapshot.engines[0], engineLabel = ENGINES[engine];
+    const failed = message => ({ ok: false, pdf: null, log: message, diagnostics: [{ line: null, message, severity: 'error' }], engine: engineLabel });
     try {
       if (signal?.aborted || this.disposed) throw abortError();
-      const compiler = await this.findCompiler();
-      if (signal?.aborted || job.cancelled || this.disposed) throw abortError();
-      if (!compiler) return failed('Tectonic не найден. Установите компилятор LaTeX для создания PDF.');
+      let compiler;
+      for (const candidate of snapshot.engines) {
+        compiler = await this.findCompiler(candidate);
+        if (signal?.aborted || job.cancelled || this.disposed) throw abortError();
+        if (compiler) { engine = candidate; engineLabel = ENGINES[engine]; break; }
+      }
+      if (!compiler) return failed(engineLabel + ' не найден. Выберите другой доступный движок или установите нужный LaTeX через MiKTeX / TeX Live.');
       await fs.mkdir(this.jobsDir, { recursive: true });
       await fs.mkdir(path.join(this.cacheDir, 'resources'), { recursive: true });
       job.directory = await fs.mkdtemp(path.join(this.jobsDir, 'job-'));
@@ -195,7 +247,7 @@ class LatexService {
         await fs.mkdir(path.dirname(target), { recursive: true }); await fs.writeFile(target, file.bytes, { flag: 'wx' });
       }
       if (signal?.aborted || job.cancelled || this.disposed) throw abortError();
-      const run = await this.execute(compiler, snapshot.main, job.directory, output, signal, job);
+      const run = await this.execute(compiler, snapshot.main, job.directory, output, signal, job, engine);
       if (run.failure === 'abort' || signal?.aborted || job.cancelled || this.disposed) throw abortError();
       const stem = snapshot.main.replace(/\.tex$/i, '');
       let logOverflow = run.failure === 'log';
@@ -215,8 +267,8 @@ class LatexService {
       let log = textFromBuffers(run.parts), problem;
       if (run.failure === 'timeout') problem = `Время компиляции LaTeX истекло (лимит ${Math.ceil(this.timeoutMs / 1000)} с).`;
       else if (logOverflow) problem = 'Журнал компиляции превысил лимит 5 МиБ.';
-      else if (run.error) problem = 'Не удалось запустить Tectonic: ' + run.error.message;
-      else if (run.code !== 0) problem = `Tectonic завершился с ошибкой${Number.isInteger(run.code) ? ' (код ' + run.code + ')' : ''}.`;
+      else if (run.error) problem = 'Не удалось запустить ' + engineLabel + ': ' + run.error.message;
+      else if (run.code !== 0) problem = `${engineLabel} завершился с ошибкой${Number.isInteger(run.code) ? ' (код ' + run.code + ')' : ''}.`;
       let pdf = null;
       if (!problem) {
         try {
@@ -226,9 +278,9 @@ class LatexService {
           let bytes;
           try { bytes = await readPrefix(handle, stat.size + 1); }
           finally { await handle.close(); }
-          if (bytes.length !== stat.size || !bytes.subarray(0, 1024).includes(Buffer.from('%PDF-'))) throw new Error('Tectonic не создал корректный PDF.');
+          if (bytes.length !== stat.size || !bytes.subarray(0, 1024).includes(Buffer.from('%PDF-'))) throw new Error(engineLabel + ' не создал корректный PDF.');
           pdf = new Uint8Array(bytes);
-        } catch (error) { problem = error.code === 'ENOENT' ? 'Tectonic завершился без PDF. Проверьте исходный текст.' : error.message; }
+        } catch (error) { problem = error.code === 'ENOENT' ? engineLabel + ' завершился без PDF. Проверьте исходный текст.' : error.message; }
       }
       const diagnostics = parseDiagnostics(log);
       if (problem) {
@@ -238,7 +290,7 @@ class LatexService {
         log = textFromBuffers([current.subarray(0, Math.max(0, LIMITS.log - reason.length))], Math.max(0, LIMITS.log - reason.length)) + reason.toString('utf8');
       }
       if (signal?.aborted || job.cancelled || this.disposed) throw abortError();
-      return { ok: !problem, pdf: problem ? null : pdf, log, diagnostics, engine: ENGINE };
+      return { ok: !problem, pdf: problem ? null : pdf, log, diagnostics, engine: engineLabel };
     } finally {
       try {
         if (job.directory) {
@@ -256,4 +308,4 @@ class LatexService {
   }
 }
 
-module.exports = { LatexService, parseDiagnostics, LIMITS };
+module.exports = { LatexService, parseDiagnostics, LIMITS, selectEngines, compilerArgs };

@@ -34,6 +34,12 @@ export async function openLatexEditor(record, root, options = {}) {
   const autoLabel = node('label', 'latex-auto-label');
   const autoInput = node('input', 'latex-auto'); autoInput.type = 'checkbox';
   autoLabel.append(autoInput, document.createTextNode('Автокомпиляция'));
+  const engineSelect = node('select', 'latex-engine');
+  engineSelect.setAttribute('aria-label', 'Движок LaTeX');
+  engineSelect.title = 'Движок LaTeX';
+  const autoEngine = node('option', '', 'Авто');
+  autoEngine.value = 'auto'; engineSelect.append(autoEngine);
+  engineSelect.hidden = true;
   const modeGroup = node('div', 'latex-mode-group');
   modeGroup.setAttribute('role', 'group'); modeGroup.setAttribute('aria-label', 'Расположение редактора');
   const modeButtons = new Map([
@@ -50,7 +56,7 @@ export async function openLatexEditor(record, root, options = {}) {
   const filesButton = button('files', 'Файлы проекта', 'Выбрать папку с дополнительными .tex, изображениями, стилями и библиографией');
   const filesInput = node('input', 'latex-files-input'); filesInput.type = 'file'; filesInput.multiple = true;
   filesInput.setAttribute('webkitdirectory', ''); filesInput.hidden = true;
-  toolbar.append(compileButton, cancelButton, autoLabel, modeGroup, undoButton, redoButton, saveButton, copyButton, filesButton, filesInput, exportButton);
+  toolbar.append(compileButton, cancelButton, engineSelect, autoLabel, modeGroup, undoButton, redoButton, saveButton, copyButton, filesButton, filesInput, exportButton);
 
   const trustRow = node('div', 'latex-trust-row');
   const trustLabel = node('label', 'latex-trust-label'), trustInput = node('input', 'latex-trust'); trustInput.type = 'checkbox';
@@ -91,7 +97,7 @@ export async function openLatexEditor(record, root, options = {}) {
 
   let baseline = codec.text, expectedBytes = originalBytes, draft = codec.text, disposed = false, busy = false;
   let mode = 'split', ratio = 50, zoom = options.initialZoom || 1, compiler = null, available = false, compiling = false;
-  let compiledSource = null, lastPdf = null, previewViewer = null, previewController = null, pendingPreview = null, previewPage = 1;
+  let compiledSource = null, compiledEngine = null, lastPdf = null, previewViewer = null, previewController = null, pendingPreview = null, previewPage = 1;
   let compilationRevision = 0, autoTimer = 0, currentCompile = null, selection = { start: 0, end: 0 }, api;
   let projectFiles = options.files || record.latexFiles || [], projectRevision = 0, compiledProjectRevision = null, loadingFiles = false;
   let finishingCompile = null, autoPending = false;
@@ -108,12 +114,12 @@ export async function openLatexEditor(record, root, options = {}) {
     if (disposed) return;
     compileButton.disabled = !available || !trustInput.checked || compiling || busy;
     cancelButton.hidden = !compiling; autoInput.disabled = !available || !trustInput.checked;
-    input.readOnly = busy;
+    input.readOnly = busy; engineSelect.disabled = compiling || busy;
     undoButton.disabled = busy || !history.done.length; redoButton.disabled = busy || !history.future.length;
     saveButton.disabled = busy || input.value === baseline; copyButton.disabled = busy;
     filesButton.disabled = loadingFiles || busy;
     filesButton.textContent = 'Файлы проекта' + (projectFiles.length ? ` · ${projectFiles.length}` : '');
-    exportButton.disabled = !lastPdf; stale.hidden = compiledSource === null || input.value === compiledSource && projectRevision === compiledProjectRevision;
+    exportButton.disabled = !lastPdf; stale.hidden = compiledSource === null || input.value === compiledSource && projectRevision === compiledProjectRevision && engineSelect.value === compiledEngine;
     sourceHeader.textContent = record.name + (input.value !== baseline ? ' •' : '');
     sourceHeader.title = record.name + (input.value !== baseline ? ' — несохранённые изменения' : '');
     panel.dataset.compiling = String(compiling); panel.dataset.dirty = String(input.value !== baseline);
@@ -227,14 +233,14 @@ export async function openLatexEditor(record, root, options = {}) {
     if (!trustInput.checked) { setStatus('Для компиляции подтвердите доверие к TeX-проекту.'); return false; }
     if (!available) { setStatus('Компилятор недоступен. Выполните npm run latex:setup и перезапустите Omni.'); return false; }
     clearTimeout(autoTimer);
-    const snapshot = input.value, filesSnapshot = projectFiles, filesRevision = projectRevision;
+    const snapshot = input.value, filesSnapshot = projectFiles, filesRevision = projectRevision, engine = engineSelect.value;
     const revision = ++compilationRevision, controller = new AbortController();
     compiler = controller; compiling = true; currentCompile = sessionId + '-' + revision;
     setStatus('Компиляция… Можно редактировать. Первая сборка может занять несколько минут.'); update();
     try {
       const result = await services.compileLatex({
         id: currentCompile, name: record.name, source: snapshot, nativeUrl: record.nativeUrl,
-        files: filesSnapshot, trusted: true
+        files: filesSnapshot, trusted: true, ...(engine === 'auto' ? {} : { engine })
       }, { signal: controller.signal });
       if (disposed || revision !== compilationRevision || controller.signal.aborted) return false;
       displayDiagnostics(result);
@@ -243,7 +249,7 @@ export async function openLatexEditor(record, root, options = {}) {
       }
       const pdf = bytesOf(result.pdf).slice();
       if (!await mountPdf(pdf, revision)) return false;
-      lastPdf = pdf; compiledSource = snapshot; compiledProjectRevision = filesRevision;
+      lastPdf = pdf; compiledSource = snapshot; compiledProjectRevision = filesRevision; compiledEngine = engine;
       setStatus(`PDF готов${result.engine ? ` · ${result.engine}` : ''}`); return true;
     } catch (error) {
       if (disposed || revision !== compilationRevision) return false;
@@ -341,6 +347,7 @@ export async function openLatexEditor(record, root, options = {}) {
   filesInput.addEventListener('change', () => { void loadProjectFiles(filesInput.files).catch(report).finally(() => { filesInput.value = ''; }); }, { signal });
   for (const [key, item] of modeButtons) item.onclick = () => setMode(key);
   autoInput.addEventListener('change', () => { if (autoInput.checked) scheduleCompile(); else clearTimeout(autoTimer); }, { signal });
+  engineSelect.addEventListener('change', () => { update(); scheduleCompile(); }, { signal });
   trustInput.addEventListener('change', () => {
     trustNote.hidden = trustInput.checked;
     if (!trustInput.checked) { autoInput.checked = false; stopCompile(false); }
@@ -383,6 +390,14 @@ export async function openLatexEditor(record, root, options = {}) {
   void Promise.resolve().then(() => services.getLatexStatus()).then(result => {
     if (disposed) return;
     available = !!result.available;
+    if (Array.isArray(result.engines) && available) {
+      for (const engine of result.engines) {
+        const option = node('option', '', engine.name + (engine.available ? '' : ' (не установлен)'));
+        option.value = engine.id; option.disabled = !engine.available;
+        engineSelect.append(option);
+      }
+      engineSelect.value = 'auto'; engineSelect.hidden = false;
+    } else engineSelect.value = 'auto';
     setStatus(available ? `Компилятор готов${result.engine ? ` · ${result.engine}` : ''}. Нажмите «Компилировать».` : `${result.message || 'Компилятор LaTeX не установлен.'} Выполните npm run latex:setup и перезапустите Omni.`);
     update();
   }).catch(error => { if (!disposed) { setStatus(error.message || 'Не удалось проверить компилятор.'); update(); } });

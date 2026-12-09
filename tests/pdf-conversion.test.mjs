@@ -130,3 +130,54 @@ test('PDF conversion choices appear in both menus; unsupported files keep their 
   editor={busy:true}; controls.sync(); assert.ok([...document.querySelectorAll('.conversion-menu>button')].every(button=>button.disabled));
   record={ext:'txt'}; editor=null; controls.sync(); assert.ok([...document.querySelectorAll('.conversion-menu')].every(menu=>menu.hidden));
 });
+
+test('separate merge button exports reordered PDF and PNG as a single PDF', async t => {
+  const { createCanvas, loadImage } = await import('@napi-rs/canvas');
+  const dom = new JSDOM('<button class="open-button">Open</button>');
+  const saved = [], previous = { window: globalThis.window, document: globalThis.document, createImageBitmap: globalThis.createImageBitmap };
+  t.after(() => { Object.assign(globalThis, previous); dom.window.close(); });
+  globalThis.window = dom.window;
+  globalThis.document = dom.window.document;
+  window.omniDesktop = { save: async value => { saved.push(value); return true; } };
+  globalThis.createImageBitmap = async file => {
+    const image = await loadImage(Buffer.from(await file.arrayBuffer()));
+    image.close = () => {};
+    return image;
+  };
+  const createElement = document.createElement.bind(document);
+  document.createElement = (tag, ...args) => {
+    if (tag !== 'canvas') return createElement(tag, ...args);
+    const canvas = createCanvas(1, 1);
+    canvas.toBlob = (send, type, quality) => send(new Blob([canvas.toBuffer(type, Math.round(quality * 100))], {type}));
+    return canvas;
+  };
+  const { initConversion, mergeIntoPdf } = await import('../dist/conversion.js');
+  initConversion({ getRecord: () => null, getEditor: () => null, notify: () => {} });
+  const dialog = document.querySelector('#pdf-merge-dialog');
+  dialog.showModal = () => { dialog.open = true; };
+  dialog.close = () => { dialog.open = false; dialog.dispatchEvent(new window.Event('close')); };
+  const trigger = document.querySelector('.pdf-merge-trigger');
+  assert.equal(trigger.textContent, 'Объединить в PDF');
+  trigger.click();
+  assert.equal(dialog.open, true);
+  const a = await PDFDocument.create(), b = await PDFDocument.create();
+  a.addPage([220, 320]); a.addPage([230, 330]); b.addPage([420, 520]);
+  const left = new File([await a.save()], 'left.pdf');
+  const right = new File([await b.save()], 'right.pdf');
+  const photo = new File([createCanvas(47, 29).toBuffer('image/png')], 'photo.png');
+  const input = dialog.querySelector('input');
+  Object.defineProperty(input, 'files', { value: [left, photo, right] });
+  input.dispatchEvent(new window.Event('change'));
+  const list = dialog.querySelector('ol');
+  list.children[2].querySelector('button').click();
+  list.children[1].querySelector('button').click();
+  const save = dialog.querySelector('.dialog-actions button:last-child');
+  await save.onclick();
+  assert.equal(saved.length, 1, dialog.querySelector('[role="status"]').textContent);
+  assert.match(saved[0].name, /\.pdf$/);
+  const merged = await PDFDocument.load(saved[0].bytes);
+  assert.deepEqual(merged.getPages().map(page => page.getWidth()), [420, 220, 230, 47]);
+  assert.equal(dialog.open, false);
+  await assert.rejects(mergeIntoPdf([left]), /два файла/);
+  await assert.rejects(mergeIntoPdf([left, new File(['invalid'], 'bad.pdf')]), /bad\.pdf/);
+});

@@ -119,6 +119,21 @@ test('PCM16 WAV trim preserves samples/channel alignment and gain, clipping, und
   const loud = source.slice(0); new DataView(loud).setInt16(input.start, 32000, true); const clipped = writeWav(readWav(loud), { start: 0, end: 1, gain: 24 }); assert.equal(new DataView(clipped.buffer).getInt16(44, true), 32767);
   await output('wav', await model.export());
 });
+
+test('PCM16 extensible WAV edits preserve the speaker mask and channel samples', () => {
+  const source = Buffer.from('524946464800000057415645666d742028000000feff020080bb000000ee02000400100016001000030000000100000000001000800000aa00389b71646174610c000000640038ff2c0170fe00000000', 'hex');
+  const wav = readWav(source);
+  assert.equal(wav.channelMask, 3);
+  assert.equal(wav.frames, 3);
+  const edited = readWav(writeWav(wav, { start: 1 / wav.rate, end: 2 / wav.rate, gain: 0 }));
+  assert.equal(edited.format, 0xfffe);
+  assert.equal(edited.channelMask, 3);
+  assert.equal(edited.frames, 1);
+  assert.deepEqual(edited.bytes.subarray(edited.start), Uint8Array.of(44, 1, 112, 254));
+  const floatSubtype = Buffer.from(source);
+  floatSubtype[44] = 3;
+  assert.throws(() => readWav(floatSubtype), /PCM 16-bit/);
+});
 test('image crop/rotation geometry rejects overflow and yields exact output dimensions', () => {
   assert.deepEqual(imageGeometry(1000, 650, { x: 20, y: 30, w: 300, h: 200, turns: 1 }), { width: 200, height: 300 });
   assert.throws(() => imageGeometry(1000, 650, { x: -1, y: 0, w: 300, h: 200, turns: 0 }));

@@ -3,7 +3,7 @@ import { syntaxHtml } from './vendor/syntax-engine.js';
 /** Only the highlighter's escaped text and generated spans enter the DOM. */
 export function colorCode(node,source,language) {
   node.classList.add('syntax-code');node.dataset.codeLanguage=language||'text';
-  node.innerHTML=syntaxHtml(String(source),language||'text');return node;
+  node.innerHTML=syntaxHtml(String(source),language==='jsonl'?'json':language||'text');return node;
 }
 
 /** Keep a real textarea for IME/caret/history while a synchronized layer supplies colors. */

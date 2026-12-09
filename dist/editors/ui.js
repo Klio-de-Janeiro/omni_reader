@@ -45,7 +45,7 @@ async function openEditorUI(record, root, { onSave, onClose, onError, onDirty, o
   if (ext === 'docx' || ext === 'pptx') return openOfficeUI(model,record,root,{signal,onSave,onClose,onError,onDirty,viewMode,onViewMode,onShellShortcut,initialPage,initialZoom});
   if (ext === 'pdf') return openPdfUI(model,record,root,{signal,onSave,onClose,onError,onDirty,viewMode,onViewMode,initialPage,initialZoom});
   let flush = () => {}, pending = () => false, render = () => {}, adjustZoom = () => {}, busy = false, previewController, disposed = false, committingInline = false;
-  const panel = node('div', null, 'editor-panel'), bar = node('div', null, 'editor-bar');
+  const panel = node('div', null, ext === 'wav' ? 'editor-panel audio-editor' : 'editor-panel'), bar = node('div', null, 'editor-bar');
   const undo = button('Отменить'), redo = button('Повторить'), save = button('Сохранить копию'), close = button('К просмотру'), preview = button('Предпросмотр');
   save.className = 'primary'; const status = node('span', '', 'editor-status'); status.setAttribute('role', 'status');
   bar.append(undo, redo, preview, save, close, status);
@@ -154,9 +154,6 @@ async function openEditorUI(record, root, { onSave, onClose, onError, onDirty, o
     get dirty() { return model.history.dirty || pending(); },
     get busy() { return busy; },
     async export() { flush(); return model.export(); },
-    async setFocus(value) {
-      if (value && ext === 'wav') await preview.onclick();
-    },
     setBusy(value) { busy = value; body.inert = busy; update(); },
     adjustZoom: delta => adjustZoom(delta),
     dispose() { disposed = true; previewController?.abort(); },

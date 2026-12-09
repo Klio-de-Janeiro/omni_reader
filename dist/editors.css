@@ -25,22 +25,27 @@ body.focus-mode main{height:100dvh;padding:0!important;overflow:hidden}
 body.focus-mode .sidebar,body.focus-mode .topbar,body.focus-mode footer,
 body.focus-mode #messages,body.focus-mode .reader-heading,
 body.focus-mode .reader>.toolbar,body.focus-mode #text-tools,
-body.focus-mode #office-note,body.focus-mode .editor-bar,
-body.focus-mode .editor-note,body.focus-mode .symbol-palette{display:none!important}
+body.focus-mode #office-note,body.focus-mode .editor-bar:not(.audio-editor > .editor-bar),
+body.focus-mode .editor-note:not(.audio-editor .editor-note),body.focus-mode .symbol-palette{display:none!important}
 body.focus-mode .reader{border:0;border-radius:0;box-shadow:none;height:100dvh;max-height:100dvh;min-height:0;margin:0;flex:1}
 body.focus-mode #viewer{height:100%;min-height:0;flex:1}
 body.focus-mode #viewer.editor-mode{padding:0;overflow:hidden}
 body.focus-mode .editor-panel{height:100%;min-height:0;gap:0}
 body.focus-mode .office-edit-canvas,body.focus-mode .pdf-edit-canvas{height:100%;min-height:0;flex:1}
 body.focus-mode .viewer iframe{height:100%;min-height:0}
-body.focus-mode .editor-body>label,body.focus-mode .editor-body>.editor-fields,
-body.focus-mode .editor-body>button,body.focus-mode .editor-preview-area>.editor-fields{display:none!important}
+body.focus-mode .editor-body:not(.audio-editor > .editor-body)>:is(label,.editor-fields,button),
+body.focus-mode .editor-preview-area>.editor-fields{display:none!important}
 body.focus-mode .editor-grid{height:100%;max-height:none}
 body.focus-mode .editor-body{flex:1;min-height:0;overflow:auto}
 body.focus-mode .editor-preview-area{border:0;border-radius:0;padding:0}
 body.focus-mode .editor-preview-area:not([hidden]){flex:1;min-height:0}
 body.focus-mode .editor-preview{height:100%;min-height:0}
-body.focus-mode .editor-panel:has(.editor-preview-area:not([hidden]))>.editor-body{display:none}
+body.focus-mode .editor-panel:not(.audio-editor):has(.editor-preview-area:not([hidden]))>.editor-body{display:none}
+body.focus-mode #viewer:has(>.audio-editor){overflow:auto}
+body.focus-mode .audio-editor{box-sizing:border-box;height:auto;min-height:100%;gap:14px;padding:64px 16px 16px}
+body.focus-mode .audio-editor>.editor-bar{position:static}
+body.focus-mode .audio-editor .editor-preview{min-height:180px}
+@media(max-width:720px){body.focus-mode .audio-editor{padding-top:12px}}
 body.focus-mode .table-tools,body.focus-mode .table-nav,
 body.focus-mode .cell-detail,body.focus-mode .table-note,
 body.focus-mode .audio-mark,body.focus-mode .audio-panel>label,

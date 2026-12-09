@@ -39,6 +39,18 @@ export function parseJson(source) {
   catch (error) { throw new Error(`Ошибка JSON: ${error.message}`); }
 }
 
+/** Validate one JSON value per line without changing the source. */
+function validateJsonLines(source) {
+  let start = 0;
+  for (let line = 1; start < source.length; line++) {
+    const end = source.indexOf('\n', start);
+    try { JSON.parse(source.slice(start, end < 0 ? source.length : end)); }
+    catch (error) { throw new Error(`Ошибка JSONL в строке ${line}. ${error.message}`); }
+    if (end < 0) break;
+    start = end + 1;
+  }
+}
+
 /** Format lexical tokens rather than reserializing numbers through JavaScript doubles. */
 export function formatJson(source) {
   parseJson(source);
@@ -66,8 +78,11 @@ export function formatJson(source) {
 export function renderText(source, ext, document) {
   const fragment = document.createDocumentFragment();
   let display = source;
-  if (ext === 'json') {
-    try { display = formatJson(source); }
+  if (ext === 'json' || ext === 'jsonl') {
+    try {
+      if (ext === 'json') display = formatJson(source);
+      else validateJsonLines(source);
+    }
     catch (error) { fragment.append(makeNode(document, 'p', 'source-notice', `${error.message}. Можно исправить в редакторе.`)); }
   }
   const pre = makeNode(document, 'pre', 'source-preview');
@@ -163,6 +178,7 @@ export async function openTextEditor(record, root, options, custom = {}) {
       try {
         if (custom.validate) custom.validate(input.value);
         else if (record.ext === 'json') parseJson(input.value);
+        else if (record.ext === 'jsonl') validateJsonLines(input.value);
       } catch (error) { status.textContent = error.message; status.hidden = false; throw error; }
       return codec.encode(input.value);
     },

@@ -10,7 +10,7 @@ const { saveLatexFile, saveLatexDestination, collectLatexFiles } = require('./la
 let speech;
 // Match the installer shortcut identity so Windows groups and pins Omni correctly.
 if (process.platform === 'win32') app.setAppUserModelId('dev.klio.omni');
-const ALLOWED = new Set(['.pdf', '.doc', '.docx', '.pptx', '.xlsx', '.csv', '.wav', '.ogg', '.jpg', '.jpeg', '.png', '.md', '.tex', '.ipynb', '.json', '.yaml', '.yml', '.js', '.env', '.txt']);
+const ALLOWED = new Set(['.pdf', '.doc', '.docx', '.pptx', '.xls', '.xlsx', '.csv', '.wav', '.ogg', '.jpg', '.jpeg', '.png', '.md', '.tex', '.ipynb', '.json', '.jsonl', '.yaml', '.yml', '.js', '.env', '.txt']);
 const allowedName = name => ALLOWED.has(path.extname(name).toLowerCase()) || path.basename(name).toLowerCase() === '.env';
 const MAX = 499999999;
 const APP_URL = 'omni://app/index.html';

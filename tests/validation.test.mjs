@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { validateFile, validateBytes, validateOffice } from '../dist/validation.js';
 const buffer = bytes => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
-for (const ext of ['pdf', 'docx', 'pptx', 'wav', 'ogg', 'jpg', 'png', 'xlsx', 'csv']) test(`accepts real ${ext} fixture`, async () => {
+for (const ext of ['pdf', 'docx', 'pptx', 'wav', 'ogg', 'jpg', 'png', 'xls', 'xlsx', 'csv']) test(`accepts real ${ext} fixture`, async () => {
   const bytes = await readFile(new URL(`./fixtures/sample.${ext}`, import.meta.url));
   assert.equal(validateFile({ name: `sample.${ext.toUpperCase()}`, size: bytes.length }), ext);
   validateBytes(buffer(bytes), ext);
@@ -15,6 +15,7 @@ test('rejects empty, unknown and oversized files', () => {
 });
 test('rejects spoofed extensions and malformed Office containers', () => {
   assert.throws(() => validateBytes(new TextEncoder().encode('not a PDF').buffer, 'pdf'));
+  assert.throws(() => validateBytes(new TextEncoder().encode('letters as XLS').buffer, 'xls'));
   assert.throws(() => validateOffice(new ArrayBuffer(30), 'pptx'));
 });
 test('rejects an Office ZIP with a forged huge uncompressed entry', async () => {

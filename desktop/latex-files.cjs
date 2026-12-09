@@ -43,20 +43,29 @@ async function saveLatexDestination(file, bytes) {
 async function collectLatexFiles(file, source) {
   const root = await fs.realpath(path.dirname(file)), files = [], seen = new Set([path.basename(file)]);
   let total = 0;
-  async function visit(text, depth = 0) {
+  function relativePath(value) {
+    const relative = value.trim().replaceAll('\\', '/');
+    if (!relative || relative.startsWith('/') || /[:\u0000-\u001f{}#]/.test(relative) || relative.split('/').includes('..')) return null;
+    const normalized = path.posix.normalize(relative);
+    return normalized === '.' || normalized.endsWith('/') ? null : normalized;
+  }
+  async function visit(text, depth = 0, inheritedGraphicPaths = []) {
     if (depth > 12) throw new Error('Слишком глубокая вложенность файлов TeX.');
-    const graphicPaths = [...text.matchAll(/\\graphicspath\s*\{((?:\s*\{[^}]*\}\s*)+)\}/g)].flatMap(match => [...match[1].matchAll(/\{([^}]*)\}/g)].map(value => value[1]));
+    const uncommented = text.replace(/(?<!\\)%[^\r\n]*/g, '');
+    const localGraphicPaths = [...uncommented.matchAll(/\\graphicspath\s*\{((?:\s*\{[^}]*\}\s*)+)\}/g)].flatMap(match => [...match[1].matchAll(/\{([^}]*)\}/g)].map(value => value[1]));
+    const graphicPaths = localGraphicPaths.length ? localGraphicPaths : inheritedGraphicPaths;
     const references = /\\(input|include|includegraphics|bibliography|addbibresource|documentclass|usepackage)(?:\s*\[[^\]]*\])?\s*\{([^}]+)\}/g;
-    for (const match of text.replace(/(?<!\\)%[^\r\n]*/g, '').matchAll(references)) {
+    for (const match of uncommented.matchAll(references)) {
       for (const raw of match[2].split(',')) {
-        const name = raw.trim().replaceAll('\\', '/');
-        if (!name || name.includes('..') || /^[/.]|:|[\u0000-\u001f{}#]/.test(name)) continue;
+        const name = relativePath(raw);
+        if (!name) continue;
         const extensions = path.extname(name) ? [''] : ['include', 'input'].includes(match[1]) ? ['.tex'] : match[1] === 'documentclass' ? ['.cls'] : match[1] === 'usepackage' ? ['.sty'] : ['bibliography', 'addbibresource'].includes(match[1]) ? ['.bib'] : ['.pdf', '.png', '.jpg', '.jpeg'];
         const prefixes = match[1] === 'includegraphics' ? ['', ...graphicPaths] : [''];
         let found = false;
         for (const prefix of prefixes) {
           for (const extension of extensions) {
-            const relative = prefix + name + extension;
+            const relative = relativePath(prefix + name + extension);
+            if (!relative) continue;
             if (seen.has(relative)) { found = true; break; }
             const target = path.resolve(root, relative);
             if (!inside(root, target)) continue;
@@ -67,7 +76,7 @@ async function collectLatexFiles(file, source) {
             const bytes = await fs.readFile(actual); total += bytes.length;
             if (total > 64 * 1024 * 1024) throw new Error('Файлы проекта превышают лимит 64 МиБ.');
             seen.add(relative); files.push({ path: relative, bytes }); found = true;
-            if (/\.(tex|sty|cls)$/i.test(relative)) await visit(bytes.toString('utf8'), depth + 1);
+            if (/\.(tex|sty|cls)$/i.test(relative)) await visit(bytes.toString('utf8'), depth + 1, graphicPaths);
             break;
           }
           if (found) break;

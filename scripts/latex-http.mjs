@@ -45,7 +45,7 @@ export async function handleLatexRequest(req, res, service) {
       if (assetSize > 64 * 1024 * 1024) throw new Error('Файлы проекта превышают лимит 64 МиБ.');
       return { path: file.path, bytes };
     });
-    const result = await service.compile({ id: input.id, name: input.name, source: input.source, files }, { signal: abort.signal });
+    const result = await service.compile({ id: input.id, name: input.name, source: input.source, engine: input.engine, files }, { signal: abort.signal });
     reply(200, { ...result, pdf: result.pdf ? Buffer.from(result.pdf).toString('base64') : null });
   } catch (error) {
     if (!abort.signal.aborted) reply(/уже|busy/i.test(error.message) ? 409 : 400, { message: error.message });
